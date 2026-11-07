@@ -29,6 +29,8 @@ void UDialogTextWidget::AddTopicData(const FDialogTextData& DialogTopic)
 
 	UDialogTextChunkData* Data = NewObject<UDialogTextChunkData>(this);
 	Data->Data   = DialogTopic;
+	Data->SourceText = DialogTopic.TopicText;
+	Data->Data.TopicText = ProcessText(Data->SourceText);
 	Data->Parent = ParentDialogObject;
 	ListViewWidget->AddItem(Data);
 }
@@ -39,7 +41,7 @@ void UDialogTextWidget::AddEmptyTopicData(const FString& DialogText)
 {
 	FDialogTextData TextData;
 	TextData.Id       = 0;
-	TextData.TopicText = ProcessText(DialogText);
+	TextData.TopicText = DialogText;
 	AddTopicData(TextData);
 }
 
@@ -62,7 +64,7 @@ void UDialogTextWidget::AddTopicText(int64 TopicID)
 	FDialogTextData TextData;
 	TextData.Id               = Topic->Id;
 	TextData.TopicName        = Topic->Topic;
-	TextData.TopicText        = ProcessText(Topic->TopicText.ToString());
+	TextData.TopicText        = Topic->TopicText.ToString();
 	TextData.VoiceoverCue     = Topic->VoiceoverCue;
 	TextData.VoiceoverDuration = Topic->VoiceoverDuration;
 	AddTopicData(TextData);
@@ -75,13 +77,17 @@ void UDialogTextWidget::ReprocessTopicLinks()
 	if (!ListViewWidget)
 		return;
 
-	for (auto& DialogTextChunk : ListViewWidget->GetDisplayedEntryWidgets())
+	for (UObject* ListItem : ListViewWidget->GetListItems())
 	{
-		if (UDialogTextChunkWidget* DialogChunkWidget = Cast<UDialogTextChunkWidget>(DialogTextChunk))
+		UDialogTextChunkData* Data = Cast<UDialogTextChunkData>(ListItem);
+		if (!Data)
+			continue;
+
+		Data->Data.TopicText = ProcessText(Data->SourceText);
+
+		if (UDialogTextChunkWidget* DialogChunkWidget = ListViewWidget->GetEntryWidgetFromItem<UDialogTextChunkWidget>(ListItem))
 		{
-			const FText& CurrentText = DialogChunkWidget->GetTextData();
-			FString NewText = ProcessText(CurrentText.ToString());
-			DialogChunkWidget->SetTextData(FText::FromString(NewText));
+			DialogChunkWidget->SetTextData(FText::FromString(Data->Data.TopicText));
 		}
 	}
 }

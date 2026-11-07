@@ -40,7 +40,7 @@ public:
 	UFUNCTION(BlueprintCallable)
 	virtual void AddTopicText(int64 TopicID);
 
-	/** Reprocess already-displayed text to resolve newly-available hyperlinks. */
+	/** Refresh stored and visible messages from source text using current topic conditions. */
 	UFUNCTION(BlueprintCallable)
 	void ReprocessTopicLinks();
 };

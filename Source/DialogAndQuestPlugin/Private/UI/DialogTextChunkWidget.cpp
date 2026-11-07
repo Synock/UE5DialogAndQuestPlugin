@@ -41,6 +41,8 @@ FText UDialogTextChunkWidget::GetTextData() const
 
 void UDialogTextChunkWidget::SetTextData(const FText& NewTextData)
 {
+	LocalData.TopicText = NewTextData.ToString();
+
 	if (TextBlock)
 		TextBlock->SetText(NewTextData);
 }

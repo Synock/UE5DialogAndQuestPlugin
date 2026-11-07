@@ -39,6 +39,10 @@ class DIALOGANDQUESTPLUGIN_API UDialogTextChunkData : public UObject
 	GENERATED_BODY()
 
 public:
+	// Keep the source separate so refreshes never parse generated hyperlink markup.
+	UPROPERTY()
+	FString SourceText;
+
 	UPROPERTY(BlueprintReadWrite)
 	FDialogTextData Data;
 
