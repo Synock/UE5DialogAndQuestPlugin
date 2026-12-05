@@ -23,5 +23,8 @@ class DIALOGANDQUESTPLUGIN_API IQuestGiverInterface
 public:
 	virtual UQuestGiverComponent* GetQuestGiverComponent() const = 0;
 
+	// Interaction-only validators use their authoritative interaction instead of the quest RPCs.
+	virtual bool CanRequestQuestProgressionFromClient() const { return true; }
+
 	bool CanValidateQuestStep(int64 QuestID, int32 CurrentQuestStep) const;
 };

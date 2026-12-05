@@ -90,7 +90,8 @@ bool UQuestBearerComponent::Server_TryProgressAll_Validate(AActor* Validator)
 void UQuestBearerComponent::Server_TryProgressAll_Implementation(AActor* Validator)
 {
 	const IQuestGiverInterface* ValidatorGiver = Cast<IQuestGiverInterface>(Validator);
-	if (!ValidatorGiver || !ValidatorGiver->GetQuestGiverComponent())
+	if (!ValidatorGiver || !ValidatorGiver->CanRequestQuestProgressionFromClient() ||
+		!ValidatorGiver->GetQuestGiverComponent())
 		return;
 
 	for (auto& Data : ValidatorGiver->GetQuestGiverComponent()->GetValidatableQuestSteps())
@@ -501,6 +502,10 @@ bool UQuestBearerComponent::ApplyQuestDataFromMeta(const FQuestMetaData& QuestMe
 
 void UQuestBearerComponent::Server_TryProgressQuest_Implementation(int64 QuestID, AActor* Validator)
 {
+	const IQuestGiverInterface* ValidatorGiver = Cast<IQuestGiverInterface>(Validator);
+	if (!ValidatorGiver || !ValidatorGiver->CanRequestQuestProgressionFromClient())
+		return;
+
 	Authority_TryProgressQuest(QuestID, Validator);
 }
 
