@@ -426,10 +426,9 @@ bool UQuestBearerComponent::ApplyQuestDataFromMeta(const FQuestMetaData& QuestMe
 	{
 		TArray<FQuestStep> Path;
 		bool bRestoredTerminalPath = false;
-		if (StepID != 0 && NewState == EQuestState::Completed)
+		if (NewState == EQuestState::Completed && (StepID != 0 || QuestMeta.Steps.Num() == 1))
 		{
-			// The save stores the finishing objective rather than the in-memory
-			// sentinel (0), so a linear completed path can be reconstructed exactly.
+			// A single finishing objective can have ID zero. A legacy zero on a longer quest is ambiguous.
 			bool bSavedFinishingStep = false;
 			for (const FQuestStep& Step : QuestMeta.Steps)
 				if (Step.QuestSubID == StepID && Step.FinishingStep) bSavedFinishingStep = true;
@@ -438,8 +437,15 @@ bool UQuestBearerComponent::ApplyQuestDataFromMeta(const FQuestMetaData& QuestMe
 				Path.Num() == QuestMeta.Steps.Num())
 			{
 				bRestoredTerminalPath = true;
+				// Optional steps are archived even when the player skips the reward.
 				for (const FQuestStep& Step : Path)
-					if (Step.StepType != EQuestStepType::Linear) bRestoredTerminalPath = false;
+				{
+					if (Step.StepType != EQuestStepType::Linear && Step.StepType != EQuestStepType::Optional)
+					{
+						bRestoredTerminalPath = false;
+						break;
+					}
+				}
 			}
 			if (!bRestoredTerminalPath) Path.Reset();
 		}
@@ -845,7 +851,7 @@ void UQuestBearerComponent::AuthoritySetupQuestData(int64 QuestID, int32 StepID,
 	// A completed save records the finishing objective. Reconstruct its
 	// terminal history before the replay loop, which otherwise stops on that
 	// objective without archiving it.
-	if (InitialState == EQuestState::Completed && StepID != 0 &&
+	if (InitialState == EQuestState::Completed && (StepID != 0 || Meta.Steps.Num() == 1) &&
 		ApplyQuestDataFromMeta(Meta, MQC, StepID, InitialState, true))
 		return;
 
