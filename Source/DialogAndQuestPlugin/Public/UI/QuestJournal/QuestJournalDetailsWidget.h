@@ -18,7 +18,7 @@
  *
  * ## Behavior by state:
  *   - Mentioned  : shows MentionedDescription; StepListView hidden (no steps yet)
- *   - Accepted / Achieved : shows QuestDescription; all previous steps (struck) + current step
+ *   - Accepted / Achieved : current step or alternatives first, followed by completed steps
  *   - Completed / Botched : shows QuestDescription; all steps struck through; StepListView visible
  *
  * ## Blueprint extension:

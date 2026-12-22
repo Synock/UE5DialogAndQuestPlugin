@@ -17,10 +17,9 @@ void UQuestJournalStepWidget::NativeOnListItemObjectSet(UObject* ListItemObject)
 		bIsBranchSeparator = true;
 		LocalData     = FQuestProgressStep{};
 		ParentJournal = Data->Parent;
-		// Explicitly clear any stale or designer-default (lorem ipsum) text so the
-		// Blueprint is free to show a pure divider row without interference.
+		// Provide a divider even when the widget has no custom branch presentation.
 		if (StepTitleText)
-			StepTitleText->SetText(FText::GetEmpty());
+			StepTitleText->SetText(NSLOCTEXT("QuestJournal", "Alternative", "or"));
 		if (StepDescriptionText)
 			StepDescriptionText->SetText(FText::GetEmpty());
 		OnStepRefreshed(LocalData);
@@ -34,10 +33,16 @@ void UQuestJournalStepWidget::NativeOnListItemObjectSet(UObject* ListItemObject)
 
 	if (StepTitleText)
 	{
-		const FString TitleStr = LocalData.StepTitle.ToString();
-		// Completed → strikethrough; active → bold (matches original Blueprint behavior)
-		const FString RichTitle = LocalData.Completed ? GetStrike(TitleStr) : GetBold(TitleStr);
-		StepTitleText->SetText(FText::FromString(RichTitle));
+		if (LocalData.Completed)
+		{
+			const FText CompletedTitle = FText::Format(NSLOCTEXT("QuestJournal", "CompletedStep",
+				"Completed — {0}"), LocalData.StepTitle);
+			StepTitleText->SetText(FText::FromString(GetStrike(CompletedTitle.ToString())));
+		}
+		else
+		{
+			StepTitleText->SetText(FText::FromString(GetBold(LocalData.StepTitle.ToString())));
+		}
 	}
 
 	if (StepDescriptionText)

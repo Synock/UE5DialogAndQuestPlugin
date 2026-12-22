@@ -108,28 +108,11 @@ void UQuestJournalDetailsWidget::DisplayQuestData(int64 QuestID)
 
 		if (!bIsRumored)
 		{
-			// Previous steps — shown as completed (StepWidget applies strikethrough)
-			for (const FQuestProgressStep& Step : Quest->PreviousStep)
-			{
-				UQuestEntryData* Entry = NewObject<UQuestEntryData>(this);
-				Entry->Data   = Step;
-				Entry->Parent = ParentJournal;
-				StepListView->AddItem(Entry);
-			}
-
-			// Current step — only for non-terminal states.
-			// Branch dispatch nodes are routing-only stubs: they carry no author-set
-			// title/description and should not appear as a list entry (doing so produces
-			// an uninitialised "lorem ipsum" row that confuses the player).  Instead,
-			// show the branch alternatives directly, separated by OR dividers between —
-			// not before — each entry so the first alternative has no leading divider.
+			// Keep the current objective and all available alternatives above the history.
 			if (!Quest->IsTerminal() && Quest->CurrentStep.QuestID != 0)
 			{
-			// Branch and Parallel dispatch nodes are routing stubs with no authored
-			// title/description — skip them as direct entries and show alternatives instead.
-			const bool bIsBranchDispatch =
-				(Quest->CurrentStep.StepType == EQuestStepType::Branch ||
-				 Quest->CurrentStep.StepType == EQuestStepType::Parallel);
+				const bool bIsBranchDispatch = Quest->CurrentStep.StepType == EQuestStepType::Branch ||
+					Quest->CurrentStep.StepType == EQuestStepType::Parallel;
 
 				if (!bIsBranchDispatch)
 				{
@@ -163,6 +146,15 @@ void UQuestJournalDetailsWidget::DisplayQuestData(int64 QuestID)
 					StepListView->AddItem(AltEntry);
 				}
 			}
+
+			for (const FQuestProgressStep& Step : Quest->PreviousStep)
+			{
+				UQuestEntryData* Entry = NewObject<UQuestEntryData>(this);
+				Entry->Data = Step;
+				Entry->Parent = ParentJournal;
+				StepListView->AddItem(Entry);
+			}
+			StepListView->ScrollToTop();
 		}
 	}
 
