@@ -256,6 +256,9 @@ void UDialogWindow::DisplayJournalUpdate()
 
 void UDialogWindow::DisplayMainDialogWidget_Implementation()
 {
+	if (IsDisplayingGiveWidget())
+		GiveWidgetPointer->EndGive();
+
 #if WITH_AUTOMATION_WORKER || (WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS)
 	++MainDialogDisplayCountForTests;
 #endif
@@ -279,11 +282,15 @@ void UDialogWindow::DisplayTradeWidget_Implementation()
 
 void UDialogWindow::DisplayGiveWidget_Implementation()
 {
+	if (IsDisplayingGiveWidget())
+		return;
+
 	StopVoiceoverForServiceTab();
 	OnGive.Broadcast();
 	if (GiveWidgetPointer && WidgetSwitcher)
 	{
 		WidgetSwitcher->SetActiveWidget(GiveWidgetPointer);
+		GiveWidgetPointer->OnDisplayed();
 		if (TopicList)
 			TopicList->SetIsEnabled(false);
 	}

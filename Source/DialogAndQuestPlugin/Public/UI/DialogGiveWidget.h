@@ -32,6 +32,9 @@ protected:
 	UFUNCTION() void OnCancelButtonClicked();
 
 public:
+	virtual void OnDisplayed() {}
+	virtual void EndGive() {}
+
 	UFUNCTION(BlueprintCallable, Category = "Dialog")
 	void InitDialog(UObject* InputParentDialog);
 

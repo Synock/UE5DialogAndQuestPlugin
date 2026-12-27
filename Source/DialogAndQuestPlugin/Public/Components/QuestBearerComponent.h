@@ -181,6 +181,12 @@ public:
 	bool CanValidateStepWithItems(int64 QuestID, int32 StepID, const TArray<int32>& InputItems, float InputCoins,
 		TArray<int32>& OutputItems, float& OutputCoins);
 
+	static bool MatchOffer(const FQuestStep& Step, const TArray<int32>& Items, int64 Copper,
+		TArray<int32>& RemainingItems, int64& RemainingCopper, bool& bPartialMatch);
+
+	bool MatchHandIn(int64 QuestID, int32 StepID, const TArray<int32>& Items, int64 Copper,
+		TArray<int32>& RemainingItems, int64& RemainingCopper, bool& bPartialMatch);
+
 	bool RemoveQuestData(int64 QuestID, bool bBroadcast = true);
 	void ClearAllQuestData(bool bBroadcast = true);
 	void ReplaceQuestData(const TArray<FQuestProgressData>& NewQuestData, bool bBroadcast = true);

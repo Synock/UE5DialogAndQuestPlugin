@@ -287,6 +287,27 @@ bool UQuestBearerComponent::CanValidateStepWithItems(int64 QuestID, int32 StepID
 {
 	OutputItems = InputItems;
 	OutputCoins = InputCoins;
+	if (!FMath::IsFinite(InputCoins) || InputCoins < 0.f || InputCoins >= static_cast<float>(MAX_int64))
+		return false;
+
+	int64 RemainingCopper = 0;
+	bool bPartialMatch = false;
+	if (!MatchHandIn(QuestID, StepID, InputItems, static_cast<int64>(InputCoins), OutputItems,
+		RemainingCopper, bPartialMatch))
+		return false;
+
+	OutputCoins = static_cast<float>(RemainingCopper);
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+
+bool UQuestBearerComponent::MatchHandIn(int64 QuestID, int32 StepID, const TArray<int32>& Items,
+	int64 Copper, TArray<int32>& RemainingItems, int64& RemainingCopper, bool& bPartialMatch)
+{
+	RemainingItems = Items;
+	RemainingCopper = Copper;
+	bPartialMatch = false;
 
 	if (!IsAtStep(QuestID, StepID))
 		return false;
@@ -312,28 +333,43 @@ bool UQuestBearerComponent::CanValidateStepWithItems(int64 QuestID, int32 StepID
 		}
 	}
 
-	const bool IsExpectingSomething = !StepToValidate->NecessaryItems.IsEmpty() || StepToValidate->NecessaryCoins != 0.f;
-	if (!IsExpectingSomething)
+	return MatchOffer(*StepToValidate, Items, Copper, RemainingItems, RemainingCopper, bPartialMatch);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+
+bool UQuestBearerComponent::MatchOffer(const FQuestStep& Step, const TArray<int32>& Items, int64 Copper,
+	TArray<int32>& RemainingItems, int64& RemainingCopper, bool& bPartialMatch)
+{
+	RemainingItems = Items;
+	RemainingCopper = Copper;
+	bPartialMatch = false;
+
+	const float Price = Step.NecessaryCoins;
+	const TArray<int32>& Required = Step.NecessaryItems;
+	if (Required.IsEmpty() && Price == 0.f)
 		return false;
 
-	TArray<int32> NecessaryItems = StepToValidate->NecessaryItems;
-	if (!NecessaryItems.IsEmpty())
+	TArray<int32> Change = Items;
+	bool bMissingItem = false;
+	for (const int32 ItemID : Required)
 	{
-		for (const auto& ItemID : InputItems)
-		{
-			if (const int32 Index = NecessaryItems.Find(ItemID); Index >= 0)
-			{
-				NecessaryItems.RemoveAt(Index);
-				OutputItems.Remove(ItemID);
-			}
-		}
+		if (Change.RemoveSingle(ItemID) == 0)
+			bMissingItem = true;
 	}
 
-	const bool GivenItemIsOK = NecessaryItems.IsEmpty();
-	float NecessaryCoins = StepToValidate->NecessaryCoins - InputCoins;
-	const bool GivenCashIsOk = NecessaryCoins <= 0.f;
+	bPartialMatch = Change.Num() != Items.Num() || (Price > 0.f && Copper > 0);
+	if (bMissingItem || !FMath::IsFinite(Price) || Price < 0.f || Price >= static_cast<float>(MAX_int64))
+		return false;
 
-	return GivenItemIsOK && GivenCashIsOk;
+	const int64 Cost = FMath::CeilToInt64(Price);
+	if (Copper < Cost)
+		return false;
+
+	bPartialMatch = false;
+	RemainingItems = MoveTemp(Change);
+	RemainingCopper -= Cost;
+	return true;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
