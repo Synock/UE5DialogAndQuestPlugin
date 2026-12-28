@@ -87,6 +87,8 @@ protected:
 	virtual void InitData_Implementation(const FDialogTextData& ItemData);
 
 public:
+	virtual TSharedPtr<SWidget> CreateTopicLink(const FString& Key, const FText& Caption) { return nullptr; }
+
 	virtual void NativeOnListItemObjectSet(UObject* ListItemObject) override;
 
 	UFUNCTION(BlueprintCallable)

@@ -1,6 +1,7 @@
 #include "Components/DialogComponent.h"
 #include "Engine/AssetManager.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/PlayerController.h"
 #include "Interfaces/DialogGameModeInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/DialogAndQuestPluginHelper.h"
@@ -24,10 +25,18 @@ void UDialogComponent::BeginPlay()
 
 //----------------------------------------------------------------------------------------------------------------------
 
+void UDialogComponent::StopVoiceover()
+{
+	++VoiceoverSerial;
+	OnVoiceoverStop.Broadcast();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+
 void UDialogComponent::RequestVoiceover(const TSoftObjectPtr<USoundBase>& VoiceoverCue,
 	const FName VoiceoverEventName, const float VoiceoverDuration)
 {
-	OnVoiceoverStop.Broadcast();
+	StopVoiceover();
 
 	if (USoundBase* LoadedSound = VoiceoverCue.Get())
 	{
@@ -39,9 +48,9 @@ void UDialogComponent::RequestVoiceover(const TSoftObjectPtr<USoundBase>& Voiceo
 		UAssetManager::GetStreamableManager().RequestAsyncLoad(
 			VoiceoverCue.ToSoftObjectPath(),
 			FStreamableDelegate::CreateWeakLambda(this,
-				[WeakThis, SoftCue = VoiceoverCue, VoiceoverDuration]()
+				[WeakThis, SoftCue = VoiceoverCue, VoiceoverDuration, Serial = VoiceoverSerial]()
 				{
-					if (UDialogComponent* Dialog = WeakThis.Get())
+					if (UDialogComponent* Dialog = WeakThis.Get(); Dialog && Dialog->VoiceoverSerial == Serial)
 					{
 						if (USoundBase* Sound = SoftCue.Get())
 							Dialog->OnVoiceoverRequested.Broadcast(Sound, VoiceoverDuration);
@@ -57,6 +66,8 @@ void UDialogComponent::RequestVoiceover(const TSoftObjectPtr<USoundBase>& Voiceo
 
 void UDialogComponent::OnRep_DialogData()
 {
+	DialogTopic.Reset();
+	DialogTopicLUT.Reset();
 	for (auto& DialogData : DialogTopicData)
 	{
 		DialogTopic.FindOrAdd(DialogData.Id, DialogData);
@@ -95,22 +106,13 @@ void UDialogComponent::InitDialogFromAsset(UDialogAsset* Asset, float FactionGre
 	for (FConditionalGreeting& Greeting : ConditionalGreetings)
 		Greeting.VoiceoverPath = Greeting.Voiceover.ToSoftObjectPath().ToString();
 
-	// Process shared assets first so NPC-specific topics take precedence:
-	// AddTopicsFromAsset skips a topic ID if already present, so the LAST caller for a given ID wins.
-	// By processing shared assets into the set first, then calling AddTopicsFromAsset(Asset) last,
-	// the NPC's own topics overwrite any shared-asset topics with the same ID.
-	// Note: do NOT pre-add Asset to Visited here — AddTopicsFromAsset adds it when it begins
-	// processing, so the circular-reference guard still works correctly.
+	DialogTopicData.Reset();
+	DialogTopic.Reset();
+	DialogTopicLUT.Reset();
+	UsedTopics.Reset();
+
+	// AddTopicsFromAsset visits shared assets before applying this NPC's overrides.
 	TSet<UDialogAsset*> Visited;
-
-	for (const TSoftObjectPtr<UDialogAsset>& SharedRef : Asset->SharedTopicAssets)
-	{
-		if (UDialogAsset* Shared = SharedRef.LoadSynchronous())
-			AddTopicsFromAsset(Shared, Visited);
-		else
-			UE_LOG(LogTemp, Warning, TEXT("UDialogComponent::InitDialogFromAsset — failed to load shared asset in '%s'"), *Asset->AssetName);
-	}
-
 	AddTopicsFromAsset(Asset, Visited);
 	bDialogInitialized = true;
 }
@@ -152,6 +154,9 @@ void UDialogComponent::AddTopicsFromAsset(UDialogAsset* Asset, TSet<UDialogAsset
 			{
 				if (Existing.Id == Topic.Id)
 				{
+					const FString OldKey = Existing.Topic.ToLower();
+					if (DialogTopicLUT.FindRef(OldKey) == Existing.Id)
+						DialogTopicLUT.Remove(OldKey);
 					Existing = Topic;
 					break;
 				}
@@ -343,7 +348,7 @@ FString UDialogComponent::ParseTextHyperlink(const FString& OriginalString, cons
 				// LUT key is lowercase; Key is already lowercase.
 				const int64* TopicIDPtr = DialogTopicLUT.Find(Key);
 				const FDialogTopicStruct* TopicPtr = TopicIDPtr ? DialogTopic.Find(*TopicIDPtr) : nullptr;
-				if (!TopicPtr || !TopicPtr->TopicCondition.VerifyCondition(DialogActor, Controller))
+				if (!TopicPtr || !CanDiscuss(*TopicPtr, DialogActor, Controller))
 					continue; // condition failed; fall through to plain-text copy
 
 				// id attribute = lowercase key (for LUT lookup on click).
@@ -367,6 +372,34 @@ FString UDialogComponent::ParseTextHyperlink(const FString& OriginalString, cons
 	}
 
 	return Result;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+
+bool UDialogComponent::CanDiscuss(const FDialogTopicStruct& Topic, const AActor* Actor, const APlayerController* Player) const
+{
+	if (Topic.TopicCondition.bConsumeOnUse && Player)
+	{
+		const auto* Used = UsedTopics.Find(Player);
+		if (Used && Used->Contains(Topic.Id))
+			return false;
+	}
+	return Topic.TopicCondition.VerifyCondition(Actor, Player);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+
+void UDialogComponent::MarkTopicUsed(int64 ID, APlayerController* Player)
+{
+	if (!Player)
+		return;
+
+	for (auto It = UsedTopics.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+			It.RemoveCurrent();
+	}
+	UsedTopics.FindOrAdd(Player).Add(ID);
 }
 
 //----------------------------------------------------------------------------------------------------------------------

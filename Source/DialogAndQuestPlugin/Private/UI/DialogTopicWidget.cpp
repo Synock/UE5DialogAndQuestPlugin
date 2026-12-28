@@ -31,10 +31,13 @@ void UDialogTopicWidget::AddTopicData(const FDialogTextData& DialogTopic)
 
 void UDialogTopicWidget::UpdateTopicData()
 {
-	ClearList();
-
-	if (!DialogComponent || !ParentDialogObject)
+	if (!TopicListView)
 		return;
+	if (!DialogComponent || !ParentDialogObject)
+	{
+		ClearList();
+		return;
+	}
 
 	AActor* DialogActor = IDialogWindowInterface::Execute_GetDialogActor(ParentDialogObject.Get());
 	APlayerController* ConditionController = GetOwningPlayer();
@@ -43,15 +46,32 @@ void UDialogTopicWidget::UpdateTopicData()
 		ConditionController = ConditionControllerForTests.Get();
 #endif
 
+	TArray<FDialogTextData> Available;
 	for (const auto& Topic : DialogComponent->GetAllDialogTopic())
 	{
-		if (Topic.TopicCondition.VerifyCondition(DialogActor, ConditionController))
+		if (DialogComponent->CanDiscuss(Topic, DialogActor, ConditionController))
 		{
 			FDialogTextData TextData;
 			TextData.Id        = Topic.Id;
 			TextData.TopicName = Topic.Topic;
 			TextData.TopicText = Topic.TopicText.ToString();
-			AddTopicData(TextData);
+			Available.Add(MoveTemp(TextData));
 		}
 	}
+
+	// An unrelated inventory refresh must not recycle a button under the mouse.
+	bool bChanged = Available.Num() != TopicListView->GetNumItems();
+	for (int32 Index = 0; !bChanged && Index < Available.Num(); ++Index)
+	{
+		const auto* Entry = Cast<UDialogTextChunkData>(TopicListView->GetItemAt(Index));
+		const auto& Topic = Available[Index];
+		bChanged = !Entry || Entry->Parent != ParentDialogObject || Entry->Data.Id != Topic.Id ||
+			Entry->Data.TopicName != Topic.TopicName || Entry->Data.TopicText != Topic.TopicText;
+	}
+	if (!bChanged)
+		return;
+
+	ClearList();
+	for (const auto& Topic : Available)
+		AddTopicData(Topic);
 }

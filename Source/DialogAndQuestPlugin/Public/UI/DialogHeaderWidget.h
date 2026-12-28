@@ -89,6 +89,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dialog|Buttons")
 	void SetServiceButtonsEnabled(bool bEnabled);
 
+	virtual void SetActiveService(UButton* Button) {}
+
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dialog|Buttons")
 	UButton* GetTradeButton()  const { return TradeButton;  }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dialog|Buttons")

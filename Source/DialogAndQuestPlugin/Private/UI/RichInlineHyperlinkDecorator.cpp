@@ -2,6 +2,7 @@
 #include "UI/RichInlineHyperlinkDecorator.h"
 
 #include "Framework/Text/SlateHyperlinkRun.h"
+#include "UI/DialogTextChunkWidget.h"
 #include "Interfaces/DialogDisplayInterface.h"
 #include "Widgets/Input/SRichTextHyperlink.h"
 
@@ -11,9 +12,8 @@ protected:
 	virtual TSharedPtr<SWidget> CreateDecoratorWidget(const FTextRunInfo& RunInfo,
 	                                                  const FTextBlockStyle& TextStyle) const override;
 	FHyperlinkStyle LinkStyle;
-	FSimpleDelegate Delegate;
-	mutable TMap<FString, FSimpleDelegate> DelegateMap;
-	URichInlineHyperlinkDecorator* LocalDecorator;
+	TWeakObjectPtr<UDialogTextChunkWidget> Chunk;
+	TWeakObjectPtr<URichInlineHyperlinkDecorator> LocalDecorator;
 
 public:
 	FRichInlineHyperlinkDecorator(URichTextBlock* InOwner, class URichInlineHyperlinkDecorator* Decorator);
@@ -35,6 +35,7 @@ FRichInlineHyperlinkDecorator::FRichInlineHyperlinkDecorator(URichTextBlock* InO
 {
 	LinkStyle = Decorator->Style;
 	LocalDecorator = Decorator;
+	Chunk = InOwner->GetTypedOuter<UDialogTextChunkWidget>();
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -42,21 +43,7 @@ FRichInlineHyperlinkDecorator::FRichInlineHyperlinkDecorator(URichTextBlock* InO
 bool FRichInlineHyperlinkDecorator::Supports(const FTextRunParseResults& RunParseResult, const FString& Text) const
 
 {
-	if (RunParseResult.Name == TEXT("DialogLink"))
-	{
-		if (RunParseResult.MetaData.Contains(TEXT("id")))
-		{
-			const FTextRange& IdRange = RunParseResult.MetaData[TEXT("id")];
-			FString IDString = Text.Mid(IdRange.BeginIndex, IdRange.EndIndex - IdRange.BeginIndex);
-			DelegateMap.FindOrAdd(IDString).BindLambda([IDString,this]()
-			{
-				LocalDecorator->ClickFun(IDString);
-			});
-		}
-		return true;
-	}
-
-	return false;
+	return RunParseResult.Name == TEXT("DialogLink") && RunParseResult.MetaData.Contains(TEXT("id"));
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -64,29 +51,25 @@ bool FRichInlineHyperlinkDecorator::Supports(const FTextRunParseResults& RunPars
 TSharedPtr<SWidget> FRichInlineHyperlinkDecorator::CreateDecoratorWidget(
 	const FTextRunInfo& RunInfo, const FTextBlockStyle& TextStyle) const
 {
-	// The delegate map is keyed by the 'id' attribute (set in Supports()), NOT by the
-	// visible content. For multi-word topics the two differ, so always look up by id.
+	// The lookup key may differ from the displayed phrase.
 	const FString* IDPtr = RunInfo.MetaData.Find(TEXT("id"));
 	const FString LookupKey = IDPtr ? *IDPtr : RunInfo.Content.ToString();
 
-	TSharedPtr<FSlateHyperlinkRun::FWidgetViewModel> Model = MakeShareable(new FSlateHyperlinkRun::FWidgetViewModel);
-	TSharedPtr<SRichTextHyperlink> Link;
-	if (DelegateMap.Contains(LookupKey))
+	if (Chunk.IsValid())
 	{
-		Link = SNew(SRichTextHyperlink, Model.ToSharedRef())
-		   .Text(RunInfo.Content)
-		   .Style(&LinkStyle)
-		   .OnNavigate(*DelegateMap.Find(LookupKey));
-	}
-	else
-	{
-		Link = SNew(SRichTextHyperlink, Model.ToSharedRef())
-		  .Text(RunInfo.Content)
-		  .Style(&LinkStyle)
-		  .OnNavigate(Delegate);
+		if (TSharedPtr<SWidget> CustomLink = Chunk->CreateTopicLink(LookupKey, RunInfo.Content))
+			return CustomLink;
 	}
 
-	return Link;
+	auto Model = MakeShared<FSlateHyperlinkRun::FWidgetViewModel>();
+	return SNew(SRichTextHyperlink, Model)
+		.Text(RunInfo.Content)
+		.Style(&LinkStyle)
+		.OnNavigate(FSimpleDelegate::CreateLambda([Decorator = LocalDecorator, LookupKey]()
+		{
+			if (Decorator.IsValid())
+				Decorator->ClickFun(LookupKey);
+		}));
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -101,6 +84,8 @@ TSharedPtr<ITextDecorator> URichInlineHyperlinkDecorator::CreateDecorator(URichT
 
 void URichInlineHyperlinkDecorator::ClickFun_Implementation(const FString& ID)
 {
-	APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
-	IDialogDisplayInterface::Execute_TriggerDialogOption(PlayerController, ID);
+	const auto* Owner = GetTypedOuter<UUserWidget>();
+	APlayerController* PlayerController = Owner ? Owner->GetOwningPlayer() : nullptr;
+	if (PlayerController && PlayerController->Implements<UDialogDisplayInterface>())
+		IDialogDisplayInterface::Execute_TriggerDialogOption(PlayerController, ID);
 }

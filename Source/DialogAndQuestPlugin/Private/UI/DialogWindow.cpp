@@ -1,6 +1,7 @@
 #include "UI/DialogWindow.h"
 
 #include "Components/WidgetSwitcher.h"
+#include "Components/Button.h"
 #include "Engine/AssetManager.h"
 #include "Interfaces/DialogConsequenceInterface.h"
 #include "Interfaces/DialogInterface.h"
@@ -95,8 +96,14 @@ void UDialogWindow::InitializeServiceWidgets()
 
 void UDialogWindow::InitDialogWindow_Implementation(UDialogComponent* InputDialogComponent, AActor* ActorDialog)
 {
-	check(InputDialogComponent);
-	InvalidatePendingGreetingVoiceover();
+	if (!IsValid(InputDialogComponent) || !Header || !Footer || !TopicText || !TopicList || !WidgetSwitcher)
+		return;
+
+	if (DialogComponent)
+		EndConversation();
+	bClosed = false;
+	RelationValue = 0.5f;
+	RelationString.Reset();
 
 	DialogActor = ActorDialog;
 
@@ -112,6 +119,9 @@ void UDialogWindow::InitDialogWindow_Implementation(UDialogComponent* InputDialo
 		DialogComponent = InputDialogComponent;
 		PostInitRelation();
 	}
+
+	if (!IsValid(DialogComponent))
+		DialogComponent = InputDialogComponent;
 
 	Footer->InitDialog(this);
 	Header->InitDialog(this);
@@ -136,6 +146,13 @@ void UDialogWindow::InitDialogWindow_Implementation(UDialogComponent* InputDialo
 		Header->SetRelationValue(RelationValue);
 		Header->SetRelationString(RelationString);
 		Header->SetDialogName(DialogActorInterface->GetCharacterNameForDialog().ToString());
+	}
+
+	else
+	{
+		Header->ConfigureButtons(false, false, false, false, false);
+		Header->SetRelationValue(RelationValue);
+		Header->SetRelationString(RelationString);
 	}
 
 	TopicText->ClearList();
@@ -167,23 +184,37 @@ void UDialogWindow::InitDialogWindow_Implementation(UDialogComponent* InputDialo
 
 	if (IQuestBearerInterface* BearerInterface = Cast<IQuestBearerInterface>(GetOwningPlayer()))
 	{
-		BearerInterface->GetQuestBearerComponent()->KnownQuestDispatcher.AddUniqueDynamic(
-			this, &UDialogWindow::DisplayJournalUpdate);
+		if (auto* Bearer = BearerInterface->GetQuestBearerComponent())
+			Bearer->KnownQuestDispatcher.AddUniqueDynamic(this, &UDialogWindow::DisplayJournalUpdate);
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+
+void UDialogWindow::EndConversation()
+{
+	if (bClosed)
+		return;
+
+	bClosed = true;
+	StopVoiceoverForServiceTab();
+	if (auto* Player = Cast<IQuestBearerInterface>(GetOwningPlayer()))
+	{
+		if (auto* Bearer = Player->GetQuestBearerComponent())
+			Bearer->KnownQuestDispatcher.RemoveAll(this);
+	}
+	DialogActor = nullptr;
+	DialogComponent = nullptr;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 
 void UDialogWindow::CloseWindow_Implementation()
 {
-	InvalidatePendingGreetingVoiceover();
+	if (bClosed)
+		return;
 
-	if (DialogComponent)
-		DialogComponent->OnVoiceoverStop.Broadcast();
-
-	if (IQuestBearerInterface* BearerInterface = Cast<IQuestBearerInterface>(GetOwningPlayer()))
-		BearerInterface->GetQuestBearerComponent()->KnownQuestDispatcher.RemoveAll(this);
-
+	EndConversation();
 	DisplayMainDialogWidget_Implementation();
 #if WITH_AUTOMATION_WORKER || (WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS)
 	++CloseWindowBroadcastCountForTests;
@@ -198,6 +229,10 @@ void UDialogWindow::RefreshDialogOptions_Implementation()
 #if WITH_AUTOMATION_WORKER || (WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS)
 	++RefreshDialogOptionsCountForTests;
 #endif
+	if (bClosed || !TopicList || !TopicText || !IsValid(DialogComponent))
+		return;
+
+	RefreshRelation();
 	TopicList->UpdateTopicData();
 	TopicText->ReprocessTopicLinks();
 }
@@ -206,13 +241,20 @@ void UDialogWindow::RefreshDialogOptions_Implementation()
 
 void UDialogWindow::DisplayDialogTopic_Implementation(int64 ID)
 {
-	const FDialogTopicStruct* TopicPtr = DialogComponent->GetDialogTopicSafe(ID);
-	if (!TopicPtr)
+	if (bClosed || !IsValid(DialogComponent) || !TopicText || (WidgetSwitcher && WidgetSwitcher->GetActiveWidget() != TopicText))
 		return;
 
-	const FDialogTopicStruct Topic = *TopicPtr;
-	TopicPtr = nullptr;
+	bool bFound = false;
+	const FDialogTopicStruct Topic = DialogComponent->GetDialogTopicByID(ID, bFound);
+	// A stale link must not display, consume or voice a topic that just became unavailable.
+	if (!bFound || !DialogComponent->CanDiscuss(Topic, DialogActor.Get(), GetOwningPlayer()))
+	{
+		RefreshDialogOptions_Implementation();
+		return;
+	}
 
+	InvalidatePendingGreetingVoiceover();
+	UDialogComponent* Source = DialogComponent;
 	TopicText->AddTopicText(ID);
 
 	if (Topic.Consequence.HasConsequence())
@@ -221,8 +263,11 @@ void UDialogWindow::DisplayDialogTopic_Implementation(int64 ID)
 			Handler->HandleDialogConsequence(Topic.Id, DialogActor.Get());
 	}
 
+	if (DialogComponent != Source || bClosed)
+		return;
+
 	if (Topic.TopicCondition.bConsumeOnUse)
-		DialogComponent->ConsumeTopicByID(ID);
+		DialogComponent->MarkTopicUsed(ID, GetOwningPlayer());
 
 	DialogComponent->RequestVoiceover(Topic.VoiceoverCue, Topic.VoiceoverEventName, Topic.VoiceoverDuration);
 
@@ -234,22 +279,75 @@ void UDialogWindow::DisplayDialogTopic_Implementation(int64 ID)
 
 void UDialogWindow::DisplayDialogTopicFromString_Implementation(const FString& ID)
 {
-	DisplayDialogTopic_Implementation(DialogComponent->GetDialogTopicID(ID));
+	if (IsValid(DialogComponent))
+	{
+		const int64 TopicID = DialogComponent->GetDialogTopicID(ID);
+		if (TopicID != 0)
+			DisplayDialogTopic_Implementation(TopicID);
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 
 void UDialogWindow::DisplayPlainString_Implementation(const FString& PlainString)
 {
-	TopicText->AddEmptyTopicData(PlainString);
+	if (!bClosed && TopicText && IsValid(DialogComponent))
+		TopicText->AddEmptyTopicData(PlainString);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 
 void UDialogWindow::DisplayJournalUpdate()
 {
+	if (bClosed || !TopicText)
+		return;
+
 	RefreshDialogOptions_Implementation();
 	TopicText->AddEmptyTopicData(TEXT("<Important>Your quest journal has been updated.</>"));
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+
+bool UDialogWindow::RefreshRelation()
+{
+	const auto* Actor = Cast<IDialogInterface>(DialogActor.Get());
+	if (!Actor || !Header || !IsValid(DialogComponent))
+		return false;
+
+	const float Current = Actor->GetRelation(GetOwningPlayerPawn());
+	if (Current == RelationValue)
+		return false;
+
+	RelationValue = Current;
+	RelationString = Actor->GetRelationString(Current);
+	Header->SetRelationValue(Current);
+	Header->SetRelationString(RelationString);
+	Header->SetServiceButtonsEnabled(Current >= DialogComponent->GetGreetingLimit());
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+
+bool UDialogWindow::IsDisplayingTradeWidget() const
+{
+	return TradeWidgetPointer && WidgetSwitcher && WidgetSwitcher->GetActiveWidget() == TradeWidgetPointer;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+
+bool UDialogWindow::CanOpenService(const UButton* Button) const
+{
+	return !bClosed && (!DialogComponent || !Button || (Button->GetVisibility() == ESlateVisibility::Visible && Button->GetIsEnabled()));
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+
+void UDialogWindow::UpdateServiceState(UButton* Button)
+{
+	if (TopicList)
+		TopicList->SetIsEnabled(!Button);
+	if (Header)
+		Header->SetActiveService(Button);
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -264,24 +362,30 @@ void UDialogWindow::DisplayMainDialogWidget_Implementation()
 #endif
 	if (TopicText && WidgetSwitcher)
 		WidgetSwitcher->SetActiveWidget(TopicText);
-	if (TopicList)
-		TopicList->SetIsEnabled(true);
+	UpdateServiceState(nullptr);
 }
 
 void UDialogWindow::DisplayTradeWidget_Implementation()
 {
+	UButton* Button = Header ? Header->GetTradeButton() : nullptr;
+	if (!CanOpenService(Button))
+		return;
+
 	StopVoiceoverForServiceTab();
 	OnTrade.Broadcast();
 	if (TradeWidgetPointer && WidgetSwitcher)
 	{
 		WidgetSwitcher->SetActiveWidget(TradeWidgetPointer);
-		if (TopicList)
-			TopicList->SetIsEnabled(false);
+		UpdateServiceState(Button);
 	}
 }
 
 void UDialogWindow::DisplayGiveWidget_Implementation()
 {
+	UButton* Button = Header ? Header->GetGiveButton() : nullptr;
+	if (!CanOpenService(Button))
+		return;
+
 	if (IsDisplayingGiveWidget())
 		return;
 
@@ -291,8 +395,7 @@ void UDialogWindow::DisplayGiveWidget_Implementation()
 	{
 		WidgetSwitcher->SetActiveWidget(GiveWidgetPointer);
 		GiveWidgetPointer->OnDisplayed();
-		if (TopicList)
-			TopicList->SetIsEnabled(false);
+		UpdateServiceState(Button);
 	}
 }
 
@@ -303,39 +406,48 @@ bool UDialogWindow::IsDisplayingGiveWidget() const
 
 void UDialogWindow::DisplayTrainDialogWidget_Implementation()
 {
+	UButton* Button = Header ? Header->GetTrainButton() : nullptr;
+	if (!CanOpenService(Button) || (TrainWidgetPointer && WidgetSwitcher && WidgetSwitcher->GetActiveWidget() == TrainWidgetPointer))
+		return;
+
 	StopVoiceoverForServiceTab();
 	OnTrain.Broadcast();
 	if (TrainWidgetPointer && WidgetSwitcher)
 	{
 		WidgetSwitcher->SetActiveWidget(TrainWidgetPointer);
-		if (TopicList)
-			TopicList->SetIsEnabled(false);
+		UpdateServiceState(Button);
 		TrainWidgetPointer->DoOnDisplay();
 	}
 }
 
 void UDialogWindow::DisplayBankDialogWidget_Implementation()
 {
+	UButton* Button = Header ? Header->GetBankButton() : nullptr;
+	if (!CanOpenService(Button) || (BankWidgetPointer && WidgetSwitcher && WidgetSwitcher->GetActiveWidget() == BankWidgetPointer))
+		return;
+
 	StopVoiceoverForServiceTab();
 	OnBank.Broadcast();
 	if (BankWidgetPointer && WidgetSwitcher)
 	{
 		WidgetSwitcher->SetActiveWidget(BankWidgetPointer);
-		if (TopicList)
-			TopicList->SetIsEnabled(false);
+		UpdateServiceState(Button);
 		BankWidgetPointer->DoOnDisplay();
 	}
 }
 
 void UDialogWindow::DisplayRepairDialogWidget_Implementation()
 {
+	UButton* Button = Header ? Header->GetRepairButton() : nullptr;
+	if (!CanOpenService(Button) || (RepairWidgetPointer && WidgetSwitcher && WidgetSwitcher->GetActiveWidget() == RepairWidgetPointer))
+		return;
+
 	StopVoiceoverForServiceTab();
 	OnRepair.Broadcast();
 	if (RepairWidgetPointer && WidgetSwitcher)
 	{
 		WidgetSwitcher->SetActiveWidget(RepairWidgetPointer);
-		if (TopicList)
-			TopicList->SetIsEnabled(false);
+		UpdateServiceState(Button);
 		RepairWidgetPointer->DoOnDisplay();
 	}
 }
@@ -351,7 +463,7 @@ void UDialogWindow::StopVoiceoverForServiceTab()
 
 	if (DialogComponent)
 	{
-		DialogComponent->OnVoiceoverStop.Broadcast();
+		DialogComponent->StopVoiceover();
 	}
 }
 

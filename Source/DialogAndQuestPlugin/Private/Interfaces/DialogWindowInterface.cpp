@@ -23,7 +23,7 @@ void IDialogWindowInterface::CloseWindow_Implementation()
 		return;
 	// Stop any ongoing voiceover.
 	if (UDialogComponent* Comp = Execute_GetDialogComponent(Self))
-		Comp->OnVoiceoverStop.Broadcast();
+		Comp->StopVoiceover();
 
 	Execute_OnDialogClosed(Self);
 }
@@ -45,7 +45,7 @@ void IDialogWindowInterface::RefreshDialogOptions_Implementation()
 	TArray<FDialogTopicStruct> Visible;
 	for (const FDialogTopicStruct& Topic : Comp->GetAllDialogTopic())
 	{
-		if (Topic.TopicCondition.VerifyCondition(Actor, PC))
+		if (Comp->CanDiscuss(Topic, Actor, PC))
 			Visible.Add(Topic);
 	}
 
@@ -66,16 +66,12 @@ void IDialogWindowInterface::DisplayDialogTopic_Implementation(int64 ID)
 	if (!Comp)
 		return;
 
-	const FDialogTopicStruct* TopicPtr = Comp->GetDialogTopicSafe(ID);
-	if (!TopicPtr)
+	APlayerController* PC = Widget->GetOwningPlayer();
+	bool bFound = false;
+	const FDialogTopicStruct Topic = Comp->GetDialogTopicByID(ID, bFound);
+	if (!bFound || !Comp->CanDiscuss(Topic, Actor, PC))
 		return;
 
-	// Copy by value — ConsumeTopicByID below may remove the TMap entry.
-	const FDialogTopicStruct Topic = *TopicPtr;
-	TopicPtr = nullptr;
-
-	// Build the display struct with processed hyperlinks.
-	APlayerController* PC = Widget->GetOwningPlayer();
 	FDialogTextData TextData;
 	TextData.Id              = Topic.Id;
 	TextData.TopicName       = Topic.Topic;
@@ -95,7 +91,7 @@ void IDialogWindowInterface::DisplayDialogTopic_Implementation(int64 ID)
 
 	// Consume-on-use.
 	if (Topic.TopicCondition.bConsumeOnUse)
-		Comp->ConsumeTopicByID(ID);
+		Comp->MarkTopicUsed(ID, PC);
 
 	Comp->RequestVoiceover(Topic.VoiceoverCue, Topic.VoiceoverEventName, Topic.VoiceoverDuration);
 

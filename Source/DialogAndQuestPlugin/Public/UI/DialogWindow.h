@@ -95,8 +95,14 @@ protected:
 	void RequestGreetingVoiceover(const TSoftObjectPtr<USoundBase>& GreetingVoiceover);
 	bool ShouldPlayPendingGreetingVoiceover(int32 RequestSerial) const;
 	void InitializeServiceWidgets();
+	void UpdateServiceState(class UButton* Button);
+	bool CanOpenService(const UButton* Button) const;
+	bool bClosed = false;
 
 public:
+	void EndConversation();
+	bool RefreshRelation();
+
 	// IDialogWindowInterface — data accessors ------------------------------------
 	virtual UDialogComponent* GetDialogComponent_Implementation() const override { return DialogComponent.Get(); }
 	virtual AActor*            GetDialogActor_Implementation()    const override { return DialogActor.Get();    }
@@ -148,6 +154,8 @@ public:
 	/** True only while the Give panel is the switcher's active service tab. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dialog")
 	bool IsDisplayingGiveWidget() const;
+	bool IsDisplayingTradeWidget() const;
+	UDialogBankWidget* GetBankWidget() const { return BankWidgetPointer; }
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dialog")
 	UDialogHeaderWidget* GetHeader()    const { return Header;    }

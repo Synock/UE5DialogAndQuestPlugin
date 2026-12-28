@@ -30,7 +30,7 @@ public:
 	virtual void InitDialog(UObject* InputParentDialog);
 
 	UFUNCTION(BlueprintCallable, Category = "Dialog")
-	void UpdateTopicData();
+	virtual void UpdateTopicData();
 
 #if WITH_AUTOMATION_WORKER || (WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS)
 	int32 GetVisibleTopicCountForTests() const { return TopicListView ? TopicListView->GetNumItems() : 0; }

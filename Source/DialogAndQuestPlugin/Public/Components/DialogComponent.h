@@ -171,15 +171,25 @@ public:
 	UPROPERTY(BlueprintAssignable)
 	FOnMiddlewareVoiceoverRequested OnMiddlewareVoiceoverRequested;
 
+	void StopVoiceover();
+
 	/** Stop the current line, then request an authored cue and/or middleware event. */
 	void RequestVoiceover(const TSoftObjectPtr<USoundBase>& VoiceoverCue,
 		FName VoiceoverEventName = NAME_None, float VoiceoverDuration = 0.f);
+
+	bool CanDiscuss(const FDialogTopicStruct& Topic, const AActor* Actor, const APlayerController* Player) const;
+	void MarkTopicUsed(int64 ID, APlayerController* Player);
 
 	/// Mark a topic as consumed (for bConsumeOnUse topics).
 	UFUNCTION(BlueprintCallable)
 	void ConsumeTopicByID(int64 TopicID);
 
 private:
+	int32 VoiceoverSerial = 0;
+
+	// An NPC can be shared by multiple players, including the listen server's local player.
+	TMap<TWeakObjectPtr<const APlayerController>, TSet<int64>> UsedTopics;
+
 	/// Recursively appends topics from Asset and its SharedTopicAssets into this component's maps.
 	/// Does not touch greetings — the primary asset owns those.
 	/// Visited is threaded through recursion to prevent infinite loops from circular asset references.

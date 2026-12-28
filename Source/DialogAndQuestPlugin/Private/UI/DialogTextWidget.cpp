@@ -83,7 +83,11 @@ void UDialogTextWidget::ReprocessTopicLinks()
 		if (!Data)
 			continue;
 
-		Data->Data.TopicText = ProcessText(Data->SourceText);
+		const FString Processed = ProcessText(Data->SourceText);
+		if (Data->Data.TopicText == Processed)
+			continue;
+
+		Data->Data.TopicText = Processed;
 
 		if (UDialogTextChunkWidget* DialogChunkWidget = ListViewWidget->GetEntryWidgetFromItem<UDialogTextChunkWidget>(ListItem))
 		{
